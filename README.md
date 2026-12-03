@@ -1,2 +1,109 @@
 # stereotaxis
-Free, open-source C++ engine for stereotactic and functional neurosurgery research (research/education only, not for clinical use)
+
+A free, open-source C++ engine for learning and researching **stereotactic and
+functional neurosurgery**: loading patient scans, fusing CT and MRI, mapping
+them to brain atlases, planning electrode trajectories, and modelling deep
+brain stimulation (DBS). It uses linear algebra, differential equations and
+computational geometry.
+
+> **Research and education only.** stereotaxis is not a medical device. It has
+> not been validated for, and must never be used for, diagnosis, treatment or
+> surgical planning on real patients.
+
+![Viewer showing an MRI head scan](docs/images/viewer-mr-head.png)
+
+## Status and roadmap
+
+| Step | What | Status |
+|---|---|---|
+| 1. Foundation | Load NIfTI/NRRD/DICOM, exact voxel↔patient geometry, tri-planar + 3D viewer, landmarks, open datasets | **this release** |
+| 2. Coordinates and registration | CT↔MR rigid/affine fusion, AC-PC space, MNI warp, DBS atlas (STN, GPi), target registration error | next |
+| 3. Trajectory planning | Target/entry, frame angles, distance-field risk scoring (ventricles, sulci, vessels), probe's-eye view, surface meshes | planned |
+| 4. Stimulation modelling | FEM solution of the electric potential around a DBS lead, volume of tissue activated, axon cable models | planned |
+
+## Build
+
+Needs a C++17 compiler, CMake ≥ 3.20, **Eigen 3**, **ITK 5** and (for the viewer) **VTK 9**.
+
+**Ubuntu 24.04 / Debian 13**
+
+```bash
+sudo apt install build-essential cmake ninja-build \
+     libeigen3-dev libinsighttoolkit5-dev libvtk9-dev
+```
+
+**macOS (Homebrew)**
+
+```bash
+brew install cmake ninja eigen itk vtk
+```
+
+**Windows**: use [vcpkg](https://vcpkg.io): `vcpkg install eigen3 itk vtk`, then
+pass `-DCMAKE_TOOLCHAIN_FILE=<vcpkg>/scripts/buildsystems/vcpkg.cmake` to CMake.
+
+Then:
+
+```bash
+cmake -S . -B build -G Ninja
+cmake --build build
+ctest --test-dir build --output-on-failure
+```
+
+Use `-DSTX_BUILD_VIEWER=OFF` to build without VTK (core library, `stx-info`, tests).
+
+## Get data
+
+```bash
+scripts/fetch_data.sh        # ~70 MB of open CT/MRI/template data into ./data
+```
+
+Sources and licences are in [data/README.md](data/README.md).
+
+## Try it
+
+```bash
+# Everything about a scan's geometry and intensities
+build/stx-info data/slicer/CT-brain.nrrd
+
+# Interactive viewer
+build/stx-viewer data/slicer/MR-head.nrrd
+build/stx-viewer data/slicer/CT-brain.nrrd --show-iso    # bone surface in 3D
+build/stx-viewer path/to/dicom_folder
+
+# Headless screenshot (handy for debugging and for CI)
+build/stx-viewer data/mni/tpl-MNI152NLin2009cAsym_res-01_T1w.nii.gz --screenshot mni.png
+```
+
+**Viewer controls**
+
+| | |
+|---|---|
+| Left click / drag in a slice view | move the crosshair (all views follow) |
+| Mouse wheel, ↑/↓ | change slice |
+| Right drag / middle drag | zoom / pan |
+| 3D view | left = rotate, right = zoom, middle = pan |
+| `1` `2` `3` `0` | window presets: brain, bone, soft tissue, auto |
+| `i` | toggle 3D isosurface (bone for CT, skin for MR) |
+| `p` | save crosshair as a named landmark to `landmarks.csv` (LPS mm) |
+| `r` / `h` / `q` | reset cameras / help / quit |
+
+## Layout
+
+```
+include/stx/core   Volume (geometry + sampling), Stats, Landmarks, coordinate helpers
+include/stx/io     Image loading/saving (NIfTI, NRRD, MetaImage, DICOM)
+src/               Implementations
+apps/              stx-info, stx-viewer
+tests/             Unit tests (run with ctest)
+docs/              Background notes, starting with coordinates.md
+scripts/           fetch_data.sh
+```
+
+Start with [docs/coordinates.md](docs/coordinates.md). Every later step
+depends on getting LPS, RAS and voxel indices right.
+
+## Licence
+
+[Apache 2.0](LICENSE). Free to use, modify and redistribute, including
+commercially. Dependencies (Eigen: MPL-2.0, ITK: Apache-2.0, VTK: BSD-3) are
+all free and open source too.

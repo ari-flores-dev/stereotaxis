@@ -1,0 +1,79 @@
+cmake_minimum_required(VERSION 3.20)
+project(stereotaxis VERSION 0.1.0 LANGUAGES C CXX)  # C: Debian/Ubuntu VTK config probes MPI_C
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  set(CMAKE_BUILD_TYPE RelWithDebInfo CACHE STRING "Build type" FORCE)
+endif()
+
+option(STX_BUILD_VIEWER "Build the VTK-based viewer (needs VTK 9)" ON)
+option(STX_BUILD_TESTS "Build unit tests" ON)
+
+# ---------------------------------------------------------------------------
+# Dependencies
+# ---------------------------------------------------------------------------
+find_package(Eigen3 3.3 REQUIRED NO_MODULE)
+
+# Only the ITK modules we actually use. Listing the IO modules here is what
+# registers their readers/writers with ITK's factory system (via ITK_USE_FILE).
+find_package(ITK 5 REQUIRED COMPONENTS
+  ITKCommon
+  ITKIOImageBase
+  ITKIONIFTI
+  ITKIONRRD
+  ITKIOMeta
+  ITKIOGDCM
+)
+include(${ITK_USE_FILE})
+
+# ---------------------------------------------------------------------------
+# Core library: math, volumes, coordinates, IO. No GUI dependencies.
+# ---------------------------------------------------------------------------
+add_library(stx_core
+  src/core/Volume.cpp
+  src/core/Stats.cpp
+  src/core/Landmarks.cpp
+  src/io/ImageIO.cpp
+)
+add_library(stx::core ALIAS stx_core)
+target_include_directories(stx_core PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
+target_link_libraries(stx_core PUBLIC Eigen3::Eigen ${ITK_LIBRARIES})
+target_compile_options(stx_core PRIVATE
+  $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall -Wextra -Wpedantic>)
+
+add_executable(stx-info apps/stx-info.cpp)
+target_link_libraries(stx-info PRIVATE stx::core)
+
+# ---------------------------------------------------------------------------
+# Viewer
+# ---------------------------------------------------------------------------
+if(STX_BUILD_VIEWER)
+  find_package(VTK 9 REQUIRED COMPONENTS
+    CommonCore
+    CommonDataModel
+    CommonTransforms
+    FiltersCore
+    FiltersSources
+    IOImage
+    InteractionStyle
+    RenderingCore
+    RenderingFreeType
+    RenderingOpenGL2
+  )
+  add_executable(stx-viewer apps/stx-viewer.cpp)
+  target_link_libraries(stx-viewer PRIVATE stx::core ${VTK_LIBRARIES})
+  vtk_module_autoinit(TARGETS stx-viewer MODULES ${VTK_LIBRARIES})
+endif()
+
+# ---------------------------------------------------------------------------
+# Tests
+# ---------------------------------------------------------------------------
+if(STX_BUILD_TESTS)
+  enable_testing()
+  add_subdirectory(tests)
+endif()
