@@ -1,0 +1,163 @@
+# Registration and AC-PC coordinates
+
+Step 2 answers one question: **where is this point in that other image, or
+in that atlas?** Every later step (targeting, trajectory, stimulation)
+depends on it.
+
+## 1. Point-based registration (`stx/registration/PointRegistration.h`)
+
+Given the same N ≥ 3 landmarks located in two spaces (frame fiducials in CT
+and in frame coordinates, or skull markers in two scans), find the rotation R
+and translation t that best map one onto the other:
+
+```
+minimise  Σ |R p_i + t − q_i|²
+```
+
+The closed-form solution (Arun, Horn, Umeyama):
+
+1. Subtract the centroids p̄ and q̄.
+2. Build the 3×3 cross-covariance H = Σ (p_i − p̄)(q_i − q̄)ᵀ.
+3. Take the SVD, H = U S Vᵀ. Then R = V · diag(1, 1, det(VUᵀ)) · Uᵀ. The
+   det term stops the answer from being a mirror image.
+4. t = q̄ − R p̄.
+
+`registerPoints()` implements exactly this, and the tests check it against
+Eigen's own `umeyama()`.
+
+### FRE is not TRE
+
+After fitting, the residual at the fiducials (**FRE**) is easy to report but
+says little about accuracy at the **target**. Fitzpatrick showed that the
+expected target error is
+
+```
+TRE²(r) ≈ FLE²/N · (1 + ⅓ Σₖ dₖ²/fₖ²)
+```
+
+where FLE is the error in picking each fiducial, dₖ is the target's distance
+from the k-th principal axis of the fiducial cloud, and fₖ is the RMS
+distance of the fiducials from that axis. The practical lessons are:
+
+* Use more fiducials (N), spread widely (large fₖ).
+* Put the target near the fiducials' centroid (small dₖ). This is one reason
+  frames surround the head.
+* A small FRE does *not* prove a small TRE.
+
+`predictedTre()` computes the formula. `test_point_registration` confirms it
+with a 4,000-trial Monte Carlo simulation, and the two agree within 0.03 mm.
+
+## 2. Image registration: CT onto MRI (`stx-register`)
+
+CT shows bone and metal (frame rods, electrodes). MRI shows soft tissue (the
+STN, GPi and thalamus). Fusing them combines both. They share no intensity
+scale: bone is bright on CT but dark on T1. So we maximise **mutual
+information** (MI), which measures how well one image's intensity predicts the
+other's, whatever the mapping between them.
+
+The pipeline in `registerImages()`:
+
+1. **Initialise**: overlap the two volumes' geometric centres.
+2. **Rigid** (6 DOF, a `VersorRigid3DTransform`): regular-step gradient
+   descent on Mattes MI, sampling 10% of voxels at random with a fixed seed.
+   Results repeat to within a few hundredths of a degree. They aren't exact
+   because multithreading changes the order of the sums. It runs coarse to fine (shrink 4→2→1, smoothing
+   2→1→0 mm) so it doesn't get trapped by small details early.
+3. **Affine** (optional, `--affine`): adds scale and shear, starting from the
+   rigid result.
+
+Parameter scales are estimated from physical shift, so one unit of rotation
+and one unit of translation move voxels by similar distances.
+
+**Transform direction.** As in ITK and Slicer, the result maps *fixed-space
+points to moving-space points* (the direction needed for resampling). To
+carry a point picked on the CT (moving) into MRI (fixed) space, use the
+inverse.
+
+### Lesson learned: don't initialise CT by centre of mass
+
+ITK examples often initialise by "moments" (centre of mass). CT intensities
+are mostly negative: air is −1000 HU, the area outside the scan circle is
+padded with −3024, and the scanner table adds mass. A CT's intensity-weighted
+"centre of mass" is therefore meaningless. On the sample data it trapped the
+optimizer at a solution about 6° wrong. Geometric-centre initialisation (now
+the default) converges correctly. `--init-moments` is still available for
+MRI-to-MRI registration with very different fields of view.
+
+### Accuracy on real data
+
+The Slicer CT and T1 (same person) are already almost aligned. To get a
+known ground truth, `scripts/misalign_nrrd.py` rotates the CT by
+(8°, −5°, 12°) and shifts it by (10, −15, 7) mm by editing only its header.
+`stx-register` then recovers the transform:
+
+| | Rotation (deg) | Mean / max error over a 120 mm cube | Time |
+|---|---|---|---|
+| Truth | 8.00, −5.00, 12.00 | | |
+| Recovered (rigid) | 7.88, −5.15, 11.68 | 0.33 / 0.57 mm | ~10 s |
+
+That is sub-voxel accuracy, given that the CT slices are 2.5 mm apart and
+the T1 slices are 7 mm apart.
+
+| Before registration | After registration |
+|---|---|
+| ![](images/fusion-unregistered.png) | ![](images/fusion-registered.png) |
+
+*The CT's bone (yellow, ≥150 HU) over the T1 MRI. Before: the skull floats
+through the brain. After: it sits on the MRI's skull.*
+
+To reproduce:
+
+```bash
+python3 scripts/misalign_nrrd.py data/slicer/CT-brain.nrrd /tmp/CT-moved.nrrd
+build/stx-register data/slicer/MR-brain-T1.nrrd /tmp/CT-moved.nrrd --out ct2mr.tfm
+build/stx-viewer data/slicer/MR-brain-T1.nrrd --overlay /tmp/CT-moved.nrrd --transform ct2mr.tfm
+```
+
+In the viewer, `o` toggles the overlay and `[` / `]` change its opacity.
+
+**Checking a registration yourself.** Pick the same anatomical points on both
+images (for example the tips of the petrous bones, the dorsum sellae and the
+inion) with `p` in the viewer. Save them to two CSV files with matching
+labels, then run `stx-register ... --check-landmarks mr.csv ct.csv`. It
+prints the error at each point after registration.
+
+## 3. AC-PC coordinates (`stx-acpc`)
+
+Classical stereotaxy describes targets relative to the **anterior and
+posterior commissures**. These are two small white-matter bundles that are
+easy to see on a midline sagittal MRI.
+
+* Pick **AC**, **PC**, and a third point **MSP** high in the midline
+  (interhemispheric fissure) with the viewer's `p` key.
+* `stx-acpc landmarks.csv` builds the frame and prints positions in it:
+  * y axis along PC→AC (anterior)
+  * z axis in the midsagittal plane, perpendicular to y (superior), found by
+    Gram-Schmidt from AC→MSP
+  * x = y × z (patient right)
+  * origin at the mid-commissural point (`--origin ac|pc` to change it)
+* It also lists the textbook *indirect* targets and their patient
+  coordinates: STN ≈ (±12, −2, −4), GPi ≈ (±20, +2, −4), and Vim ≈ (±14,
+  PC + 25% of the AC-PC length, 0) mm. With `--targets-out t.csv` you can
+  load them back into the viewer to see where they land on this patient's
+  anatomy.
+
+The code refuses AC-PC lengths outside 15–40 mm (adults are typically
+23–28 mm). That catches swapped or mislabelled points. It also refuses an MSP
+too close to the AC-PC line, because that leaves the midsagittal plane
+undefined.
+
+> Indirect targets are only a starting point. Real anatomy varies by several
+> millimetres, which is why surgeons refine targets directly on the MRI and
+> confirm them with microelectrode recording and test stimulation. Research and
+> education only.
+
+## 4. Next: MNI space and atlases
+
+Steps still to do in this stage:
+
+* An affine plus nonlinear (deformable) registration of the patient T1 to the
+  MNI152 2009c template.
+* Bringing a DBS atlas (e.g. DISTAL: STN, GPi and their subdivisions) from MNI
+  space back into the patient's space.
+* Comparing atlas-based targets with the indirect AC-PC targets above.

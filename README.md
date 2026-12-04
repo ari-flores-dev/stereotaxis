@@ -16,8 +16,8 @@ computational geometry.
 
 | Step | What | Status |
 |---|---|---|
-| 1. Foundation | Load NIfTI/NRRD/DICOM, exact voxel↔patient geometry, tri-planar + 3D viewer, landmarks, open datasets | **this release** |
-| 2. Coordinates and registration | CT↔MR rigid/affine fusion, AC-PC space, MNI warp, DBS atlas (STN, GPi), target registration error | next |
+| 1. Foundation | Load NIfTI/NRRD/DICOM, exact voxel↔patient geometry, tri-planar + 3D viewer, landmarks, open datasets | done |
+| 2. Coordinates and registration | CT↔MR rigid/affine fusion ✓, fiducial registration + TRE ✓, AC-PC space ✓, MNI warp + DBS atlas (STN, GPi) | **in progress** |
 | 3. Trajectory planning | Target/entry, frame angles, distance-field risk scoring (ventricles, sulci, vessels), probe's-eye view, surface meshes | planned |
 | 4. Stimulation modelling | FEM solution of the electric potential around a DBS lead, volume of tissue activated, axon cable models | planned |
 
@@ -29,7 +29,7 @@ Needs a C++17 compiler, CMake ≥ 3.20, **Eigen 3**, **ITK 5** and (for the view
 
 ```bash
 sudo apt install build-essential cmake ninja-build \
-     libeigen3-dev libinsighttoolkit5-dev libvtk9-dev
+     libeigen3-dev libinsighttoolkit5-dev libfftw3-dev libvtk9-dev
 ```
 
 **macOS (Homebrew)**
@@ -70,6 +70,13 @@ build/stx-viewer data/slicer/MR-head.nrrd
 build/stx-viewer data/slicer/CT-brain.nrrd --show-iso    # bone surface in 3D
 build/stx-viewer path/to/dicom_folder
 
+# Fuse CT onto MRI (mutual information), then view the fusion
+build/stx-register data/slicer/MR-brain-T1.nrrd data/slicer/CT-brain.nrrd --out ct2mr.tfm
+build/stx-viewer data/slicer/MR-brain-T1.nrrd --overlay data/slicer/CT-brain.nrrd --transform ct2mr.tfm
+
+# AC-PC coordinates and textbook targets from landmarks picked with `p`
+build/stx-acpc landmarks.csv --targets-out targets.csv
+
 # Headless screenshot (handy for debugging and for CI)
 build/stx-viewer data/mni/tpl-MNI152NLin2009cAsym_res-01_T1w.nii.gz --screenshot mni.png
 ```
@@ -84,6 +91,7 @@ build/stx-viewer data/mni/tpl-MNI152NLin2009cAsym_res-01_T1w.nii.gz --screenshot
 | 3D view | left = rotate, right = zoom, middle = pan |
 | `1` `2` `3` `0` | window presets: brain, bone, soft tissue, auto |
 | `i` | toggle 3D isosurface (bone for CT, skin for MR) |
+| `o`, `[` `]` | toggle fusion overlay, change its opacity |
 | `p` | save crosshair as a named landmark to `landmarks.csv` (LPS mm) |
 | `r` / `h` / `q` | reset cameras / help / quit |
 
@@ -92,11 +100,12 @@ build/stx-viewer data/mni/tpl-MNI152NLin2009cAsym_res-01_T1w.nii.gz --screenshot
 ```
 include/stx/core   Volume (geometry + sampling), Stats, Landmarks, coordinate helpers
 include/stx/io     Image loading/saving (NIfTI, NRRD, MetaImage, DICOM)
+include/stx/registration  Point (fiducial) and image (mutual information) registration
 src/               Implementations
-apps/              stx-info, stx-viewer
+apps/              stx-info, stx-viewer, stx-register, stx-acpc
 tests/             Unit tests (run with ctest)
-docs/              Background notes, starting with coordinates.md
-scripts/           fetch_data.sh
+docs/              Background notes: coordinates.md, registration.md
+scripts/           fetch_data.sh, misalign_nrrd.py
 ```
 
 Start with [docs/coordinates.md](docs/coordinates.md). Every later step

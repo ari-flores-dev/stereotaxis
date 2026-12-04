@@ -27,6 +27,14 @@ find_package(ITK 5 REQUIRED COMPONENTS
   ITKIONRRD
   ITKIOMeta
   ITKIOGDCM
+  ITKIOTransformBase
+  ITKIOTransformInsightLegacy
+  ITKImageGrid
+  ITKMetricsv4
+  ITKOptimizersv4
+  ITKRegistrationMethodsv4
+  ITKTransform
+  ITKTransformFactory
 )
 include(${ITK_USE_FILE})
 
@@ -37,6 +45,9 @@ add_library(stx_core
   src/core/Volume.cpp
   src/core/Stats.cpp
   src/core/Landmarks.cpp
+  src/core/AcPc.cpp
+  src/registration/PointRegistration.cpp
+  src/registration/ImageRegistration.cpp
   src/io/ImageIO.cpp
 )
 add_library(stx::core ALIAS stx_core)
@@ -46,8 +57,10 @@ target_link_libraries(stx_core PUBLIC Eigen3::Eigen ${ITK_LIBRARIES})
 target_compile_options(stx_core PRIVATE
   $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall -Wextra -Wpedantic>)
 
-add_executable(stx-info apps/stx-info.cpp)
-target_link_libraries(stx-info PRIVATE stx::core)
+foreach(app stx-info stx-register stx-acpc)
+  add_executable(${app} apps/${app}.cpp)
+  target_link_libraries(${app} PRIVATE stx::core)
+endforeach()
 
 # ---------------------------------------------------------------------------
 # Viewer
@@ -63,6 +76,7 @@ if(STX_BUILD_VIEWER)
     InteractionStyle
     RenderingCore
     RenderingFreeType
+    RenderingImage
     RenderingOpenGL2
   )
   add_executable(stx-viewer apps/stx-viewer.cpp)
