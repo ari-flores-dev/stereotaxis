@@ -227,9 +227,11 @@ affine plus a smooth 4 mm local bump. It then checks:
 build/stx-atlas data/slicer/MR-head.nrrd --out-dir atlas_out
 build/stx-viewer data/slicer/MR-head.nrrd \
     --labels atlas_out/atlas_in_patient.nii.gz \
-    --label-table data/atlas/tpl-MNI152NLin2009cAsym_res-01_atlas-MASSP20_dseg.tsv \
-    --landmarks atlas_out/targets.csv
+    --label-table data/atlas/tpl-MNI152NLin2009cAsym_res-01_atlas-MASSP20_dseg.tsv
 ```
+
+`atlas_out/targets.csv` lists the structure centroids plus the atlas AC, PC
+and MSP, so `stx-acpc atlas_out/targets.csv` works on it directly.
 
 `--reuse-warp` skips the 3-minute registration on later runs. Also check
 `template_in_patient.nii.gz` (the MNI brain warped onto the patient) as an
