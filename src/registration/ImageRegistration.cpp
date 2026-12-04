@@ -9,6 +9,7 @@
 #include <itkCommand.h>
 #include <itkImageRegistrationMethodv4.h>
 #include <itkLinearInterpolateImageFunction.h>
+#include <itkNearestNeighborInterpolateImageFunction.h>
 #include <itkMattesMutualInformationImageToImageMetricv4.h>
 #include <itkRegistrationParameterScalesFromPhysicalShift.h>
 #include <itkRegularStepGradientDescentOptimizerv4.h>
@@ -193,12 +194,15 @@ RegistrationResult registerImages(const Volume& fixed, const Volume& moving,
 }
 
 Volume resampleInto(const Volume& moving, const Volume& reference, const Affine3& fixedToMoving,
-                    float outside) {
+                    float outside, bool nearestNeighbour) {
   using ResampleT = itk::ResampleImageFilter<ImageType, ImageType, double>;
   auto f = ResampleT::New();
   f->SetInput(moving.itk());
   f->SetTransform(toItkAffine(fixedToMoving));
-  f->SetInterpolator(itk::LinearInterpolateImageFunction<ImageType, double>::New());
+  if (nearestNeighbour)
+    f->SetInterpolator(itk::NearestNeighborInterpolateImageFunction<ImageType, double>::New());
+  else
+    f->SetInterpolator(itk::LinearInterpolateImageFunction<ImageType, double>::New());
   f->SetUseReferenceImage(true);
   f->SetReferenceImage(reference.itk());
   f->SetDefaultPixelValue(outside);

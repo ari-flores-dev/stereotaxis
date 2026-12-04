@@ -17,8 +17,8 @@ computational geometry.
 | Step | What | Status |
 |---|---|---|
 | 1. Foundation | Load NIfTI/NRRD/DICOM, exact voxel↔patient geometry, tri-planar + 3D viewer, landmarks, open datasets | done |
-| 2. Coordinates and registration | CT↔MR rigid/affine fusion ✓, fiducial registration + TRE ✓, AC-PC space ✓, MNI warp + DBS atlas (STN, GPi) | **in progress** |
-| 3. Trajectory planning | Target/entry, frame angles, distance-field risk scoring (ventricles, sulci, vessels), probe's-eye view, surface meshes | planned |
+| 2. Coordinates and registration | CT↔MR fusion, fiducial registration + TRE, AC-PC space, nonlinear MNI warp + subcortical atlas (STN, GPi, ...) | done |
+| 3. Trajectory planning | Target/entry, frame angles, distance-field risk scoring (ventricles, sulci, vessels), probe's-eye view, surface meshes | next |
 | 4. Stimulation modelling | FEM solution of the electric potential around a DBS lead, volume of tissue activated, axon cable models | planned |
 
 ## Build
@@ -54,7 +54,7 @@ Use `-DSTX_BUILD_VIEWER=OFF` to build without VTK (core library, `stx-info`, tes
 ## Get data
 
 ```bash
-scripts/fetch_data.sh        # ~70 MB of open CT/MRI/template data into ./data
+scripts/fetch_data.sh        # ~70 MB of open CT/MRI/template/atlas data into ./data
 ```
 
 Sources and licences are in [data/README.md](data/README.md).
@@ -76,6 +76,11 @@ build/stx-viewer data/slicer/MR-brain-T1.nrrd --overlay data/slicer/CT-brain.nrr
 
 # AC-PC coordinates and textbook targets from landmarks picked with `p`
 build/stx-acpc landmarks.csv --targets-out targets.csv
+
+# Warp to MNI and bring the STN, GPi, etc. onto the patient (~3 min)
+build/stx-atlas data/slicer/MR-head.nrrd --out-dir atlas_out
+build/stx-viewer data/slicer/MR-head.nrrd --labels atlas_out/atlas_in_patient.nii.gz \
+    --label-table data/atlas/tpl-MNI152NLin2009cAsym_res-01_atlas-MASSP20_dseg.tsv
 
 # Headless screenshot (handy for debugging and for CI)
 build/stx-viewer data/mni/tpl-MNI152NLin2009cAsym_res-01_T1w.nii.gz --screenshot mni.png
@@ -100,9 +105,10 @@ build/stx-viewer data/mni/tpl-MNI152NLin2009cAsym_res-01_T1w.nii.gz --screenshot
 ```
 include/stx/core   Volume (geometry + sampling), Stats, Landmarks, coordinate helpers
 include/stx/io     Image loading/saving (NIfTI, NRRD, MetaImage, DICOM)
-include/stx/registration  Point (fiducial) and image (mutual information) registration
+include/stx/registration  Point (fiducial), image (mutual information) and template (SyN) registration
+include/stx/atlas  Label atlases: structures, centroids, lookup
 src/               Implementations
-apps/              stx-info, stx-viewer, stx-register, stx-acpc
+apps/              stx-info, stx-viewer, stx-register, stx-acpc, stx-atlas
 tests/             Unit tests (run with ctest)
 docs/              Background notes: coordinates.md, registration.md
 scripts/           fetch_data.sh, misalign_nrrd.py

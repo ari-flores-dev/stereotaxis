@@ -4,10 +4,13 @@
 //   stx-viewer <image | DICOM dir> [--iso VALUE] [--landmarks out.csv]
 //                                  [--screenshot out.png] [--size WxH]
 //                                  [--overlay CT.nrrd [--transform ct2mr.tfm]]
+//                                  [--labels atlas_in_patient.nii.gz [--label-table T.tsv]]
 //
 // --overlay fuses a second image on top (e.g. a CT registered with
 // stx-register): it is resampled onto the first image's grid through
 // --transform (fixed -> moving, as stx-register writes it).
+// --labels shows a label image (e.g. from stx-atlas) in distinct colours and,
+// with --label-table, names the structure under the crosshair.
 //
 // Controls (mouse over a slice view):
 //   left click / drag   move the crosshair to that point (all views follow)
@@ -33,6 +36,7 @@
 #include <cstring>
 #include <iomanip>
 #include <iostream>
+#include <optional>
 #include <sstream>
 #include <string>
 
@@ -49,6 +53,7 @@
 #include <vtkImageSliceMapper.h>
 #include <vtkImageStack.h>
 #include <vtkLookupTable.h>
+#include <vtkMath.h>
 #include <vtkInteractorStyleTrackballCamera.h>
 #include <vtkMatrix4x4.h>
 #include <vtkNew.h>
@@ -68,6 +73,7 @@
 #include <vtkTextProperty.h>
 #include <vtkWindowToImageFilter.h>
 
+#include "stx/atlas/Atlas.h"
 #include "stx/core/Landmarks.h"
 #include "stx/core/Stats.h"
 #include "stx/io/ImageIO.h"
@@ -127,8 +133,13 @@ struct WindowLevel {
 class Viewer {
  public:
   Viewer(const stx::Volume& vol, std::string landmarksPath, double isoValue,
-         const stx::Volume* overlay = nullptr)
-      : vol_(vol), landmarksPath_(std::move(landmarksPath)), overlay_(overlay) {
+         const stx::Volume* overlay = nullptr, bool overlayIsLabels = false,
+         const stx::Atlas* atlas = nullptr)
+      : vol_(vol),
+        landmarksPath_(std::move(landmarksPath)),
+        overlay_(overlay),
+        overlayIsLabels_(overlayIsLabels),
+        atlas_(atlas) {
     stats_ = stx::computeStats(vol_);
     modality_ = stx::guessModality(stats_);
     image_ = toVtk(vol_);
@@ -264,6 +275,10 @@ class Viewer {
  private:
   void setupOverlay() {
     overlayImage_ = toVtk(*overlay_);
+    if (overlayIsLabels_) {
+      setupLabelOverlay();
+      return;
+    }
     const auto st = stx::computeStats(*overlay_);
     const bool ct = stx::guessModality(st) == stx::Modality::CT;
     // CT: show bone (and contrast/electrodes) in warm colours over the MRI.
@@ -284,6 +299,27 @@ class Viewer {
     overlayProperty_->SetOpacity(0.6);
     overlayProperty_->SetInterpolationTypeToLinear();
     std::cout << "Overlay: " << (ct ? "CT" : "MR") << ", coloured from " << lo << " to " << hi << '\n';
+  }
+
+  // Distinct colours per label (golden-ratio hue walk), background transparent.
+  void setupLabelOverlay() {
+    const auto st = stx::computeStats(*overlay_);
+    const int maxLabel = std::max(1, static_cast<int>(std::lround(st.max)));
+    vtkNew<vtkLookupTable> lut;
+    lut->SetNumberOfTableValues(maxLabel + 1);
+    lut->SetTableRange(0, maxLabel);
+    lut->SetTableValue(0, 0, 0, 0, 0);
+    for (int l = 1; l <= maxLabel; ++l) {
+      const double h = std::fmod(0.13 + l * 0.618033988749895, 1.0);
+      double rgb[3];
+      vtkMath::HSVToRGB(h, 0.75, 1.0, rgb, rgb + 1, rgb + 2);
+      lut->SetTableValue(l, rgb[0], rgb[1], rgb[2], 1.0);
+    }
+    overlayProperty_->SetLookupTable(lut);
+    overlayProperty_->UseLookupTableScalarRangeOn();
+    overlayProperty_->SetOpacity(0.55);
+    overlayProperty_->SetInterpolationTypeToNearest();
+    std::cout << "Labels: " << maxLabel << " label values\n";
   }
 
   double defaultIso() const {
@@ -518,6 +554,10 @@ class Viewer {
        << (modality_ == stx::Modality::CT ? " HU" : "") << "\n"
        << "W/L   " << std::setprecision(0) << imageProperty_->GetColorWindow() << " / "
        << imageProperty_->GetColorLevel();
+    if (atlas_) {
+      const std::string name = atlas_->nameAt(cur);
+      os << "\natlas " << (name.empty() ? "-" : name);
+    }
     labels_[ThreeD]->SetInput(os.str().c_str());
 
     render();
@@ -531,6 +571,8 @@ class Viewer {
 
   const stx::Volume& vol_;
   const stx::Volume* overlay_ = nullptr;  // already on vol_'s grid
+  bool overlayIsLabels_ = false;
+  const stx::Atlas* atlas_ = nullptr;     // labels + names, for the readout
   vtkSmartPointer<vtkImageData> overlayImage_;
   vtkNew<vtkImageProperty> overlayProperty_;
   vtkSmartPointer<vtkImageSlice> overlaySlices_[3][2];
@@ -650,7 +692,8 @@ vtkStandardNewMacro(ViewerStyle);
 int usage() {
   std::cerr << "usage: stx-viewer <image | DICOM dir> [--iso VALUE] [--landmarks FILE]\n"
                "                  [--screenshot FILE.png] [--size WxH] [--preset 0-3]\n"
-               "                  [--show-iso] [--overlay FILE [--transform T.tfm]]\n";
+               "                  [--show-iso] [--overlay FILE [--transform T.tfm]]\n"
+               "                  [--labels FILE [--label-table TSV]] [--cursor X Y Z (LPS mm)]\n";
   return 2;
 }
 
@@ -658,7 +701,9 @@ int usage() {
 
 int main(int argc, char** argv) {
   if (argc < 2) return usage();
-  std::string input = argv[1], screenshot, landmarks = "landmarks.csv", overlayPath, transformPath;
+  std::string input = argv[1], screenshot, landmarks = "landmarks.csv", overlayPath, transformPath,
+              labelsPath, labelTablePath;
+  std::optional<stx::Vec3> cursor;
   double iso = std::nan("");
   int width = 1280, height = 1000, preset = 0;
   bool showIso = false;
@@ -676,6 +721,12 @@ int main(int argc, char** argv) {
       else if (a == "--show-iso") showIso = true;
       else if (a == "--overlay") overlayPath = next();
       else if (a == "--transform") transformPath = next();
+      else if (a == "--labels") labelsPath = next();
+      else if (a == "--cursor") {  // LPS mm
+        const double x = std::stod(next()), y = std::stod(next()), z = std::stod(next());
+        cursor = stx::Vec3(x, y, z);
+      }
+      else if (a == "--label-table") labelTablePath = next();
       else if (a == "--size") {
         const std::string s = next();
         if (std::sscanf(s.c_str(), "%dx%d", &width, &height) != 2) return usage();
@@ -698,9 +749,18 @@ int main(int argc, char** argv) {
     } else if (!transformPath.empty()) {
       throw std::invalid_argument("--transform needs --overlay");
     }
-    Viewer viewer(vol, landmarks, iso, overlay.empty() ? nullptr : &overlay);
+    std::optional<stx::Atlas> atlas;
+    if (!labelsPath.empty()) {
+      if (!overlay.empty()) throw std::invalid_argument("use either --overlay or --labels, not both");
+      const stx::Volume raw = stx::loadVolume(labelsPath);
+      overlay = stx::resampleInto(raw, vol, stx::Affine3::Identity(), 0.0f, /*nearest=*/true);
+      if (!labelTablePath.empty()) atlas.emplace(overlay, stx::Atlas::readLabelTable(labelTablePath));
+    }
+    Viewer viewer(vol, landmarks, iso, overlay.empty() ? nullptr : &overlay, !labelsPath.empty(),
+                  atlas ? &*atlas : nullptr);
     viewer.window()->SetSize(width, height);
     viewer.applyPreset(preset);
+    if (cursor) viewer.setCursorLps(*cursor);
     if (showIso) viewer.toggleIso();
 
     if (!screenshot.empty()) {
