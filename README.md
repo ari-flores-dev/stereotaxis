@@ -18,8 +18,8 @@ computational geometry.
 |---|---|---|
 | 1. Foundation | Load NIfTI/NRRD/DICOM, exact voxel↔patient geometry, tri-planar + 3D viewer, landmarks, open datasets | done |
 | 2. Coordinates and registration | CT↔MR fusion, fiducial registration + TRE, AC-PC space, nonlinear MNI warp + subcortical atlas (STN, GPi, ...) | done |
-| 3. Trajectory planning | Target/entry, frame angles, distance-field risk scoring (ventricles, sulci, vessels), probe's-eye view, surface meshes | next |
-| 4. Stimulation modelling | FEM solution of the electric potential around a DBS lead, volume of tissue activated, axon cable models | planned |
+| 3. Trajectory planning | AC-PC trajectory angles, CSF/ventricle risk maps, exact distance fields, safest-path search, probe's-eye view, topology checks | done |
+| 4. Stimulation modelling | FEM solution of the electric potential around a DBS lead, volume of tissue activated, axon cable models | next |
 
 ## Build
 
@@ -82,6 +82,12 @@ build/stx-atlas data/slicer/MR-head.nrrd --out-dir atlas_out
 build/stx-viewer data/slicer/MR-head.nrrd --labels atlas_out/atlas_in_patient.nii.gz \
     --label-table data/atlas/tpl-MNI152NLin2009cAsym_res-01_atlas-MASSP20_dseg.tsv
 
+# Plan the safest straight path to the right STN, then view it
+build/stx-plan data/slicer/MR-head.nrrd --atlas-dir atlas_out --out-dir plan_out
+build/stx-viewer data/slicer/MR-head.nrrd --trajectory plan_out/trajectory.csv \
+    --overlay plan_out/risk_mask.nii.gz
+build/stx-viewer plan_out/probe_eye.nii.gz --cursor 0 0 0     # probe's-eye view
+
 # Headless screenshot (handy for debugging and for CI)
 build/stx-viewer data/mni/tpl-MNI152NLin2009cAsym_res-01_T1w.nii.gz --screenshot mni.png
 ```
@@ -103,14 +109,15 @@ build/stx-viewer data/mni/tpl-MNI152NLin2009cAsym_res-01_T1w.nii.gz --screenshot
 ## Layout
 
 ```
-include/stx/core   Volume (geometry + sampling), Stats, Landmarks, coordinate helpers
+include/stx/core   Volume (geometry + sampling), Stats, Landmarks, AC-PC, Topology
 include/stx/io     Image loading/saving (NIfTI, NRRD, MetaImage, DICOM)
 include/stx/registration  Point (fiducial), image (mutual information) and template (SyN) registration
 include/stx/atlas  Label atlases: structures, centroids, lookup
+include/stx/planning  Tissue segmentation, distance maps, trajectories, path search
 src/               Implementations
-apps/              stx-info, stx-viewer, stx-register, stx-acpc, stx-atlas
+apps/              stx-info, stx-viewer, stx-register, stx-acpc, stx-atlas, stx-plan
 tests/             Unit tests (run with ctest)
-docs/              Background notes: coordinates.md, registration.md
+docs/              Background notes: coordinates.md, registration.md, planning.md
 scripts/           fetch_data.sh, misalign_nrrd.py
 ```
 

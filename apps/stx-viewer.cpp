@@ -5,6 +5,7 @@
 //                                  [--screenshot out.png] [--size WxH]
 //                                  [--overlay CT.nrrd [--transform ct2mr.tfm]]
 //                                  [--labels atlas_in_patient.nii.gz [--label-table T.tsv]]
+//                                  [--trajectory plan_out/trajectory.csv]
 //
 // --overlay fuses a second image on top (e.g. a CT registered with
 // stx-register): it is resampled onto the first image's grid through
@@ -405,6 +406,30 @@ class Viewer {
       overlays_[v]->AddActor(a);
     }
 
+    // Trajectory line (filled in by setTrajectory).
+    {
+      vtkNew<vtkCellArray> l;
+      const vtkIdType ids[2] = {0, 1};
+      l->InsertNextCell(2, ids);
+      trajPoints_->SetNumberOfPoints(2);
+      trajPoints_->SetPoint(0, 0, 0, 0);
+      trajPoints_->SetPoint(1, 0, 0, 0);
+      trajPoly_->SetPoints(trajPoints_);
+      trajPoly_->SetLines(l);
+      for (int v = 0; v < 4; ++v) {
+        vtkNew<vtkPolyDataMapper> m;
+        m->SetInputData(trajPoly_);
+        auto a = vtkSmartPointer<vtkActor>::New();
+        a->SetMapper(m);
+        a->GetProperty()->SetColor(0.2, 0.9, 1.0);
+        a->GetProperty()->SetLineWidth(3.0);
+        a->PickableOff();
+        a->VisibilityOff();
+        overlays_[v]->AddActor(a);
+        trajActors_[v] = a;
+      }
+    }
+
     // Labels.
     for (int v = 0; v < 4; ++v) {
       labels_[v] = vtkSmartPointer<vtkTextActor>::New();
@@ -597,6 +622,21 @@ class Viewer {
   vtkNew<vtkImageProperty> imageProperty_;
   vtkNew<vtkPoints> crossPoints_;
   vtkNew<vtkPolyData> crossPoly_;
+  vtkNew<vtkPoints> trajPoints_;
+  vtkNew<vtkPolyData> trajPoly_;
+  vtkSmartPointer<vtkActor> trajActors_[4];
+
+ public:
+  /// Show a target -> entry line in every view (projected onto 2D slices).
+  void setTrajectory(const Vec3& target, const Vec3& entry) {
+    trajPoints_->SetPoint(0, target.data());
+    trajPoints_->SetPoint(1, entry.data());
+    trajPoints_->Modified();
+    for (auto& a : trajActors_) a->VisibilityOn();
+    render();
+  }
+
+ private:
   vtkSmartPointer<vtkTextActor> labels_[4];
   vtkSmartPointer<vtkActor> isoActor_;
   vtkNew<vtkCellPicker> picker_;
@@ -693,7 +733,8 @@ int usage() {
   std::cerr << "usage: stx-viewer <image | DICOM dir> [--iso VALUE] [--landmarks FILE]\n"
                "                  [--screenshot FILE.png] [--size WxH] [--preset 0-3]\n"
                "                  [--show-iso] [--overlay FILE [--transform T.tfm]]\n"
-               "                  [--labels FILE [--label-table TSV]] [--cursor X Y Z (LPS mm)]\n";
+               "                  [--labels FILE [--label-table TSV]] [--cursor X Y Z (LPS mm)]\n"
+               "                  [--trajectory trajectory.csv]\n";
   return 2;
 }
 
@@ -704,6 +745,7 @@ int main(int argc, char** argv) {
   std::string input = argv[1], screenshot, landmarks = "landmarks.csv", overlayPath, transformPath,
               labelsPath, labelTablePath;
   std::optional<stx::Vec3> cursor;
+  std::string trajectoryPath;
   double iso = std::nan("");
   int width = 1280, height = 1000, preset = 0;
   bool showIso = false;
@@ -722,6 +764,7 @@ int main(int argc, char** argv) {
       else if (a == "--overlay") overlayPath = next();
       else if (a == "--transform") transformPath = next();
       else if (a == "--labels") labelsPath = next();
+      else if (a == "--trajectory") trajectoryPath = next();
       else if (a == "--cursor") {  // LPS mm
         const double x = std::stod(next()), y = std::stod(next()), z = std::stod(next());
         cursor = stx::Vec3(x, y, z);
@@ -760,6 +803,16 @@ int main(int argc, char** argv) {
                   atlas ? &*atlas : nullptr);
     viewer.window()->SetSize(width, height);
     viewer.applyPreset(preset);
+    if (!trajectoryPath.empty()) {
+      std::optional<Vec3> tgt, ent;
+      for (const auto& lm : stx::loadLandmarks(trajectoryPath)) {
+        if (lm.label == "target") tgt = lm.lps;
+        if (lm.label == "entry") ent = lm.lps;
+      }
+      if (!tgt || !ent) throw std::invalid_argument(trajectoryPath + ": needs 'target' and 'entry' rows");
+      viewer.setTrajectory(*tgt, *ent);
+      if (!cursor) cursor = *tgt;  // start at the target
+    }
     if (cursor) viewer.setCursorLps(*cursor);
     if (showIso) viewer.toggleIso();
 
