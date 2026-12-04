@@ -15,7 +15,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            cmake ninja-build libeigen3-dev libinsighttoolkit5-dev libvtk9-dev xvfb
+            cmake ninja-build libeigen3-dev libinsighttoolkit5-dev libfftw3-dev libvtk9-dev xvfb
 
       - name: Configure
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo

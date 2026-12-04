@@ -3,6 +3,11 @@
 //
 //   stx-viewer <image | DICOM dir> [--iso VALUE] [--landmarks out.csv]
 //                                  [--screenshot out.png] [--size WxH]
+//                                  [--overlay CT.nrrd [--transform ct2mr.tfm]]
+//
+// --overlay fuses a second image on top (e.g. a CT registered with
+// stx-register): it is resampled onto the first image's grid through
+// --transform (fixed -> moving, as stx-register writes it).
 //
 // Controls (mouse over a slice view):
 //   left click / drag   move the crosshair to that point (all views follow)
@@ -12,6 +17,8 @@
 // Keys anywhere:
 //   1 / 2 / 3 / 0       window preset: brain / bone / soft tissue / auto
 //   i                   toggle the 3D isosurface (skin or bone)
+//   o                   toggle the fusion overlay (with --overlay)
+//   [ / ]               overlay less / more opaque
 //   p                   save the crosshair as a landmark (asks for a label in the terminal)
 //   r                   reset all cameras
 //   h                   print this help
@@ -40,6 +47,8 @@
 #include <vtkImageProperty.h>
 #include <vtkImageSlice.h>
 #include <vtkImageSliceMapper.h>
+#include <vtkImageStack.h>
+#include <vtkLookupTable.h>
 #include <vtkInteractorStyleTrackballCamera.h>
 #include <vtkMatrix4x4.h>
 #include <vtkNew.h>
@@ -62,6 +71,7 @@
 #include "stx/core/Landmarks.h"
 #include "stx/core/Stats.h"
 #include "stx/io/ImageIO.h"
+#include "stx/registration/ImageRegistration.h"
 
 namespace {
 
@@ -116,8 +126,9 @@ struct WindowLevel {
 
 class Viewer {
  public:
-  Viewer(const stx::Volume& vol, std::string landmarksPath, double isoValue)
-      : vol_(vol), landmarksPath_(std::move(landmarksPath)) {
+  Viewer(const stx::Volume& vol, std::string landmarksPath, double isoValue,
+         const stx::Volume* overlay = nullptr)
+      : vol_(vol), landmarksPath_(std::move(landmarksPath)), overlay_(overlay) {
     stats_ = stx::computeStats(vol_);
     modality_ = stx::guessModality(stats_);
     image_ = toVtk(vol_);
@@ -130,6 +141,7 @@ class Viewer {
     cursorIdx_ = Vec3((sz[0] - 1) / 2.0, (sz[1] - 1) / 2.0, (sz[2] - 1) / 2.0).array().round();
 
     imageProperty_->SetInterpolationTypeToLinear();
+    if (overlay_) setupOverlay();
     applyPreset(0);
     build();
   }
@@ -147,7 +159,7 @@ class Viewer {
   // Pick the slice under a display position in a 2D view; returns false on miss.
   bool pick(int view, int x, int y, Vec3& lps) {
     picker_->InitializePickList();
-    picker_->AddPickList(slices_[view][0]);
+    picker_->AddPickList(pickProps_[view]);
     picker_->PickFromListOn();
     if (!picker_->Pick(x, y, 0, renderers_[view])) return false;
     const double* p = picker_->GetPickPosition();
@@ -187,6 +199,20 @@ class Viewer {
     imageProperty_->SetColorWindow(wl.window);
     imageProperty_->SetColorLevel(wl.level);
     if (labels_[ThreeD]) update();  // refresh the W/L readout (and render)
+  }
+
+  void toggleOverlay() {
+    if (!overlay_) return;
+    for (int v = 0; v < 3; ++v)
+      for (int copy = 0; copy < 2; ++copy)
+        overlaySlices_[v][copy]->SetVisibility(!overlaySlices_[v][copy]->GetVisibility());
+    render();
+  }
+
+  void changeOverlayOpacity(double delta) {
+    if (!overlay_) return;
+    overlayProperty_->SetOpacity(std::clamp(overlayProperty_->GetOpacity() + delta, 0.0, 1.0));
+    render();
   }
 
   void toggleIso() {
@@ -236,6 +262,30 @@ class Viewer {
   }
 
  private:
+  void setupOverlay() {
+    overlayImage_ = toVtk(*overlay_);
+    const auto st = stx::computeStats(*overlay_);
+    const bool ct = stx::guessModality(st) == stx::Modality::CT;
+    // CT: show bone (and contrast/electrodes) in warm colours over the MRI.
+    // MR: show the upper half of the intensity range.
+    const double lo = ct ? 150.0 : stx::otsuThreshold(*overlay_);
+    const double hi = ct ? 1500.0 : st.p99;
+    vtkNew<vtkLookupTable> lut;
+    lut->SetTableRange(lo, std::max(hi, lo + 1.0));
+    lut->SetHueRange(0.0, 0.15);  // red -> yellow
+    lut->SetSaturationRange(1.0, 0.6);
+    lut->SetValueRange(0.8, 1.0);
+    lut->SetAlphaRange(0.0, 1.0);  // transparent at the low end
+    lut->SetBelowRangeColor(0, 0, 0, 0);
+    lut->UseBelowRangeColorOn();
+    lut->Build();
+    overlayProperty_->SetLookupTable(lut);
+    overlayProperty_->UseLookupTableScalarRangeOn();
+    overlayProperty_->SetOpacity(0.6);
+    overlayProperty_->SetInterpolationTypeToLinear();
+    std::cout << "Overlay: " << (ct ? "CT" : "MR") << ", coloured from " << lo << " to " << hi << '\n';
+  }
+
   double defaultIso() const {
     // CT: bone surface. MR: Otsu separates head from background (skin surface).
     return modality_ == stx::Modality::CT ? 300.0 : stx::otsuThreshold(vol_);
@@ -275,7 +325,26 @@ class Viewer {
         slice->PickableOn();
         slices_[v][copy] = slice;
         sliceMappers_[v][copy] = mapper;
-        renderers_[copy == 0 ? v : ThreeD]->AddViewProp(slice);
+        vtkSmartPointer<vtkProp3D> prop = slice;
+        if (overlay_) {
+          // A stack draws its layers in order without depth-fighting.
+          auto stack = vtkSmartPointer<vtkImageStack>::New();
+          stack->AddImage(slice);
+          auto omapper = vtkSmartPointer<vtkImageSliceMapper>::New();
+          omapper->SetInputData(overlayImage_);
+          omapper->SetOrientation(voxelAxis_[v]);
+          auto oslice = vtkSmartPointer<vtkImageSlice>::New();
+          oslice->SetMapper(omapper);
+          oslice->SetProperty(overlayProperty_);
+          oslice->SetUserMatrix(toLps_);
+          stack->AddImage(oslice);
+          stack->SetActiveLayer(0);
+          overlaySlices_[v][copy] = oslice;
+          overlayMappers_[v][copy] = omapper;
+          prop = stack;
+        }
+        if (copy == 0) pickProps_[v] = prop;
+        renderers_[copy == 0 ? v : ThreeD]->AddViewProp(prop);
       }
     }
 
@@ -396,7 +465,10 @@ class Viewer {
     for (int v = 0; v < 3; ++v) {
       const int a = voxelAxis_[v];
       const int s = static_cast<int>(std::lround(cursorIdx_[a]));
-      for (int copy = 0; copy < 2; ++copy) sliceMappers_[v][copy]->SetSliceNumber(s);
+      for (int copy = 0; copy < 2; ++copy) {
+        sliceMappers_[v][copy]->SetSliceNumber(s);
+        if (overlay_) overlayMappers_[v][copy]->SetSliceNumber(s);
+      }
     }
 
     // Crosshair: three segments through the cursor along the voxel axes,
@@ -458,6 +530,12 @@ class Viewer {
   }
 
   const stx::Volume& vol_;
+  const stx::Volume* overlay_ = nullptr;  // already on vol_'s grid
+  vtkSmartPointer<vtkImageData> overlayImage_;
+  vtkNew<vtkImageProperty> overlayProperty_;
+  vtkSmartPointer<vtkImageSlice> overlaySlices_[3][2];
+  vtkSmartPointer<vtkImageSliceMapper> overlayMappers_[3][2];
+  vtkProp3D* pickProps_[3] = {nullptr, nullptr, nullptr};
   std::string landmarksPath_;
   stx::IntensityStats stats_;
   stx::Modality modality_ = stx::Modality::Unknown;
@@ -527,6 +605,9 @@ class ViewerStyle : public vtkInteractorStyleTrackballCamera {
     else if (key == "Down" && v >= 0 && v < ThreeD) viewer->stepSlice(v, -1);
     else if (key == "0" || key == "1" || key == "2" || key == "3") viewer->applyPreset(key[0] - '0');
     else if (key == "i") viewer->toggleIso();
+    else if (key == "o") viewer->toggleOverlay();
+    else if (key == "bracketleft") viewer->changeOverlayOpacity(-0.1);
+    else if (key == "bracketright") viewer->changeOverlayOpacity(+0.1);
     else if (key == "p") viewer->saveLandmark();
     else if (key == "r") viewer->resetCameras();
     else if (key == "h") printHelp();
@@ -538,7 +619,8 @@ class ViewerStyle : public vtkInteractorStyleTrackballCamera {
                  "             right drag = zoom, middle drag = pan\n"
                  "3D view:     left = rotate, right = zoom, middle = pan\n"
                  "Keys:        1 brain  2 bone  3 soft tissue  0 auto window\n"
-                 "             i isosurface  p save landmark  r reset  q quit\n";
+                 "             i isosurface  p save landmark  r reset  q quit\n"
+                 "             o overlay on/off  [ ] overlay opacity\n";
   }
 
  private:
@@ -568,7 +650,7 @@ vtkStandardNewMacro(ViewerStyle);
 int usage() {
   std::cerr << "usage: stx-viewer <image | DICOM dir> [--iso VALUE] [--landmarks FILE]\n"
                "                  [--screenshot FILE.png] [--size WxH] [--preset 0-3]\n"
-               "                  [--show-iso]\n";
+               "                  [--show-iso] [--overlay FILE [--transform T.tfm]]\n";
   return 2;
 }
 
@@ -576,7 +658,7 @@ int usage() {
 
 int main(int argc, char** argv) {
   if (argc < 2) return usage();
-  std::string input = argv[1], screenshot, landmarks = "landmarks.csv";
+  std::string input = argv[1], screenshot, landmarks = "landmarks.csv", overlayPath, transformPath;
   double iso = std::nan("");
   int width = 1280, height = 1000, preset = 0;
   bool showIso = false;
@@ -592,6 +674,8 @@ int main(int argc, char** argv) {
       else if (a == "--screenshot") screenshot = next();
       else if (a == "--preset") preset = std::stoi(next());
       else if (a == "--show-iso") showIso = true;
+      else if (a == "--overlay") overlayPath = next();
+      else if (a == "--transform") transformPath = next();
       else if (a == "--size") {
         const std::string s = next();
         if (std::sscanf(s.c_str(), "%dx%d", &width, &height) != 2) return usage();
@@ -604,7 +688,17 @@ int main(int argc, char** argv) {
 
   try {
     const stx::Volume vol = stx::loadVolume(input);
-    Viewer viewer(vol, landmarks, iso);
+    stx::Volume overlay;
+    if (!overlayPath.empty()) {
+      const stx::Volume raw = stx::loadVolume(overlayPath);
+      const stx::Affine3 t =
+          transformPath.empty() ? stx::Affine3::Identity() : stx::loadTransform(transformPath);
+      const float outside = std::min(0.0f, *std::min_element(raw.data(), raw.data() + raw.voxelCount()));
+      overlay = stx::resampleInto(raw, vol, t, outside);
+    } else if (!transformPath.empty()) {
+      throw std::invalid_argument("--transform needs --overlay");
+    }
+    Viewer viewer(vol, landmarks, iso, overlay.empty() ? nullptr : &overlay);
     viewer.window()->SetSize(width, height);
     viewer.applyPreset(preset);
     if (showIso) viewer.toggleIso();

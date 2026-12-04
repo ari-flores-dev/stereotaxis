@@ -1,4 +1,5 @@
-foreach(name test_volume test_stats test_io test_landmarks)
+foreach(name test_volume test_stats test_io test_landmarks
+             test_point_registration test_acpc test_image_registration)
   add_executable(${name} ${name}.cpp)
   target_link_libraries(${name} PRIVATE stx::core)
   add_test(NAME ${name} COMMAND ${name})
