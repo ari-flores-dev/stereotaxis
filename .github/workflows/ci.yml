@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake ninja-build libeigen3-dev libinsighttoolkit5-dev libvtk9-dev xvfb
+
+      - name: Configure
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
+
+      - name: Build
+        run: cmake --build build
+
+      - name: Unit tests
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Viewer smoke test (headless render of a synthetic volume)
+        run: |
+          python3 - <<'EOF'
+          import gzip, struct
+          # Tiny 32^3 NIfTI-1 sphere so the smoke test needs no downloads.
+          n = 32
+          hdr = bytearray(348)
+          struct.pack_into('<i', hdr, 0, 348)
+          struct.pack_into('<8h', hdr, 40, 3, n, n, n, 1, 1, 1, 1)
+          struct.pack_into('<hh', hdr, 70, 16, 32)          # float32
+          struct.pack_into('<8f', hdr, 76, 1, 1, 1, 1, 0, 0, 0, 0)
+          struct.pack_into('<f', hdr, 108, 352.0)           # vox_offset
+          struct.pack_into('<h', hdr, 254, 1)               # sform_code
+          struct.pack_into('<4f', hdr, 280, 1, 0, 0, -16)
+          struct.pack_into('<4f', hdr, 296, 0, 1, 0, -16)
+          struct.pack_into('<4f', hdr, 312, 0, 0, 1, -16)
+          hdr[344:348] = b'n+1\0'
+          vox = b''.join(struct.pack('<f', 100.0 if (x-16)**2+(y-16)**2+(z-16)**2 < 100 else 0.0)
+                         for z in range(n) for y in range(n) for x in range(n))
+          with gzip.open('sphere.nii.gz', 'wb') as f:
+              f.write(bytes(hdr) + b'\0' * 4 + vox)
+          EOF
+          build/stx-info sphere.nii.gz
+          xvfb-run -a build/stx-viewer sphere.nii.gz --show-iso --screenshot sphere.png
+          test -s sphere.png

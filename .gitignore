@@ -1,0 +1,13 @@
+build/
+build-*/
+.cache/
+compile_commands.json
+
+# Downloaded datasets (see data/README.md)
+data/*
+!data/README.md
+
+# Viewer output
+landmarks.csv
+*.png
+!docs/images/*.png
