@@ -63,7 +63,7 @@ RegistrationResult registerImages(const Volume& fixed, const Volume& moving,
 /// (linear interpolation; `outside` for points that map outside `moving`).
 Volume resampleInto(const Volume& moving, const Volume& reference,
                     const Affine3& fixedToMoving = Affine3::Identity(),
-                    float outside = 0.0f);
+                    float outside = 0.0f, bool nearestNeighbour = false);
 
 /// Mattes mutual information between two volumes, evaluated on `fixed`'s grid
 /// with `fixedToMoving` (negated MI, as ITK reports it: lower = better aligned).

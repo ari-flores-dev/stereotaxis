@@ -152,12 +152,92 @@ undefined.
 > confirm them with microelectrode recording and test stimulation. Research and
 > education only.
 
-## 4. Next: MNI space and atlases
+## 4. MNI space and the DBS atlas (`stx-atlas`)
 
-Steps still to do in this stage:
+Instead of textbook numbers, we can bring a **3D atlas of the actual
+nuclei** onto the patient. The atlas is MASSP (Bazin et al. 2020), with 63
+structures in MNI152 2009c space, including the STN, GPi, GPe, red nucleus,
+substantia nigra, and even the AC and PC. Brains differ in shape, so this
+needs a *nonlinear* registration.
 
-* An affine plus nonlinear (deformable) registration of the patient T1 to the
-  MNI152 2009c template.
-* Bringing a DBS atlas (e.g. DISTAL: STN, GPi and their subdivisions) from MNI
-  space back into the patient's space.
-* Comparing atlas-based targets with the indirect AC-PC targets above.
+```
+template point x  ->  patient point  y = A( x + u(x) )
+```
+
+1. **Affine** A: rigid then affine with mutual information. Both images are
+   MRI, so centre-of-mass initialisation is safe here.
+2. **Deformable** u: **SyN** (symmetric normalisation, Avants et al. 2008),
+   the method behind ANTs. It finds a smooth, invertible
+   (*diffeomorphic*) displacement field by maximising local
+   cross-correlation in 5×5×5 windows. It optimises from both ends toward the
+   middle, so we get the exact inverse field too. Points move both ways with
+   no approximation.
+3. **Labels to patient**: for every patient voxel, find its template point
+   (patient→template map) and read the atlas label there, using
+   nearest-neighbour lookup so labels are never blended.
+4. **Points**: structure centroids are mapped point-wise (template→patient),
+   which is more precise than recomputing them from the warped label image.
+
+Resolution trade-off: the field is solved at 8, 4, then 2 mm. A 2 mm field is
+plenty for nuclei a few mm across and keeps the run to about 3 minutes. Change
+`TemplateWarpOptions` for a 1 mm final level if you want it, at about 4× the
+time.
+
+### Results on the sample MRHead
+
+```
+right-subthalamic-nuclei  MNI RAS (10.7, -12.1, -8.2)  patient RAS (10.5, 3.6, -0.0)  220 mm3
+...
+Atlas-derived AC-PC: length 28.5 mm
+Atlas structures in AC-PC coordinates (x right, y anterior, z up; MCP origin):
+  right-subthalamic-nuclei      (  11.6   -0.5   -3.2)
+  left-subthalamic-nuclei       ( -10.0   -1.5   -2.7)
+  classical STN (+-12, -2, -4)
+```
+
+* The atlas STN lands within about 2 mm of the classical indirect target,
+  which is a good agreement check between two independent methods.
+* STN volume is about 200 mm³, in line with published estimates of roughly
+  150–240 mm³.
+* **Automatic AC-PC:** the atlas's AC and PC labels, carried onto the
+  patient, give AC-PC coordinates with no manual picking. These are label
+  centroids, not the classical bundle edges, which is why the length (28.5 mm)
+  is a bit longer than the usual 23–28 mm. Pick AC/PC by hand and pass
+  `--acpc` to compare.
+
+![Atlas structures on the patient](images/atlas-mrhead.png)
+
+*MASSP structures warped onto the MRHead sample. The crosshair sits at the
+right STN's centroid, and the readout names the structure under it.*
+
+### Validation
+
+`test_template_warp` builds a synthetic brain and deforms it with a known
+affine plus a smooth 4 mm local bump. It then checks:
+
+| | Mean error near the bump |
+|---|---|
+| Affine only | 3.4 mm |
+| Affine + SyN | 0.5 mm (2 mm voxels) |
+| Round trip template→patient→template | 0.02 mm |
+
+### Try it
+
+```bash
+build/stx-atlas data/slicer/MR-head.nrrd --out-dir atlas_out
+build/stx-viewer data/slicer/MR-head.nrrd \
+    --labels atlas_out/atlas_in_patient.nii.gz \
+    --label-table data/atlas/tpl-MNI152NLin2009cAsym_res-01_atlas-MASSP20_dseg.tsv
+```
+
+`atlas_out/targets.csv` lists the structure centroids plus the atlas AC, PC
+and MSP, so `stx-acpc atlas_out/targets.csv` works on it directly.
+
+`--reuse-warp` skips the 3-minute registration on later runs. Also check
+`template_in_patient.nii.gz` (the MNI brain warped onto the patient) as an
+overlay: if its ventricles and sulci line up with the patient's, the warp is
+good.
+
+> Atlas-based targeting typically has 1–3 mm errors, which is comparable to
+> the size of the STN itself. Surgeons use it as one input alongside direct
+> visualisation on high-field MRI and intra-operative physiology.
