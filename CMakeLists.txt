@@ -36,6 +36,7 @@ find_package(ITK 5 REQUIRED COMPONENTS
   ITKTransform
   ITKTransformFactory
   ITKDisplacementField
+  ITKDistanceMap
 )
 include(${ITK_USE_FILE})
 
@@ -51,6 +52,9 @@ add_library(stx_core
   src/registration/ImageRegistration.cpp
   src/registration/TemplateWarp.cpp
   src/atlas/Atlas.cpp
+  src/core/Topology.cpp
+  src/planning/Segmentation.cpp
+  src/planning/Trajectory.cpp
   src/io/ImageIO.cpp
 )
 add_library(stx::core ALIAS stx_core)
@@ -60,7 +64,7 @@ target_link_libraries(stx_core PUBLIC Eigen3::Eigen ${ITK_LIBRARIES})
 target_compile_options(stx_core PRIVATE
   $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall -Wextra -Wpedantic>)
 
-foreach(app stx-info stx-register stx-acpc stx-atlas)
+foreach(app stx-info stx-register stx-acpc stx-atlas stx-plan)
   add_executable(${app} apps/${app}.cpp)
   target_link_libraries(${app} PRIVATE stx::core)
 endforeach()

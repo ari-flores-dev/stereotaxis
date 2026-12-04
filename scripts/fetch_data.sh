@@ -22,6 +22,7 @@ FILES=(
   "slicer/MR-head.nrrd|cc211f0dfd9a05ca3841ce1141b292898b2dd2d3f08286affadf823a7e58df93|$SLICER/cc211f0dfd9a05ca3841ce1141b292898b2dd2d3f08286affadf823a7e58df93"
   "mni/tpl-MNI152NLin2009cAsym_res-01_T1w.nii.gz|1f27aabea9f7183dc0c69dafa71e1787b921ca778d655d9c1bf302b273d5627a|$TFLOW/tpl-MNI152NLin2009cAsym_res-01_T1w.nii.gz"
   "mni/tpl-MNI152NLin2009cAsym_res-01_desc-brain_mask.nii.gz|e40bb1816736504d4c25abc243c1c8503df1d308f64c048318aa4b829e09a7ae|$TFLOW/tpl-MNI152NLin2009cAsym_res-01_desc-brain_mask.nii.gz"
+  "mni/tpl-MNI152NLin2009cAsym_res-01_desc-head_mask.nii.gz|6cb777105a509891f5878fbaa0512d8a948eecbece375c08414fec966cffdaa2|$TFLOW/tpl-MNI152NLin2009cAsym_res-01_desc-head_mask.nii.gz"
   "atlas/tpl-MNI152NLin2009cAsym_res-01_atlas-MASSP20_dseg.nii.gz|7f03825c16ce488900c4af3287daf59a448474e56742191d74036a96be97c112|$TFLOW/tpl-MNI152NLin2009cAsym_res-01_atlas-MASSP20_dseg.nii.gz"
   "atlas/tpl-MNI152NLin2009cAsym_res-01_atlas-MASSP20_dseg.tsv|bedfe29cd1afd171aeffa9c87e8c87f5fbae51fa67f180018cb5baa319c7930c|$TFLOW/tpl-MNI152NLin2009cAsym_res-01_atlas-MASSP20_dseg.tsv"
   "openneuro/ds000001_sub-01_T1w.nii.gz|bdb7022ae229c5b8edd16425928c9243c562f84082b9b8e6f97cdba8b9354a98|$OPENNEURO/ds000001/sub-01/anat/sub-01_T1w.nii.gz"
