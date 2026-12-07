@@ -19,7 +19,7 @@ computational geometry.
 | 1. Foundation | Load NIfTI/NRRD/DICOM, exact voxel↔patient geometry, tri-planar + 3D viewer, landmarks, open datasets | done |
 | 2. Coordinates and registration | CT↔MR fusion, fiducial registration + TRE, AC-PC space, nonlinear MNI warp + subcortical atlas (STN, GPi, ...) | done |
 | 3. Trajectory planning | AC-PC trajectory angles, CSF/ventricle risk maps, exact distance fields, safest-path search, probe's-eye view, topology checks | done |
-| 4. Stimulation modelling | FEM solution of the electric potential around a DBS lead, volume of tissue activated, axon cable models | next |
+| 4. Stimulation modelling | Finite-volume solution of the electric potential around a DBS lead, impedance, volume of tissue activated, myelinated axon cable model | done |
 
 ## Build
 
@@ -88,6 +88,12 @@ build/stx-viewer data/slicer/MR-head.nrrd --trajectory plan_out/trajectory.csv \
     --overlay plan_out/risk_mask.nii.gz
 build/stx-viewer plan_out/probe_eye.nii.gz --cursor 0 0 0     # probe's-eye view
 
+# Put a Medtronic 3389 lead on that path and stimulate contact 1 at -3 V, 60 us
+build/stx-stim data/slicer/MR-head.nrrd --atlas-dir atlas_out \
+    --trajectory plan_out/trajectory.csv --out-dir stim_out
+build/stx-viewer data/slicer/MR-head.nrrd --overlay stim_out/efield.nii.gz \
+    --overlay-range 0.2 1.5 --trajectory stim_out/lead_trajectory.csv --zoom 5
+
 # Headless screenshot (handy for debugging and for CI)
 build/stx-viewer data/mni/tpl-MNI152NLin2009cAsym_res-01_T1w.nii.gz --screenshot mni.png
 ```
@@ -114,10 +120,11 @@ include/stx/io     Image loading/saving (NIfTI, NRRD, MetaImage, DICOM)
 include/stx/registration  Point (fiducial), image (mutual information) and template (SyN) registration
 include/stx/atlas  Label atlases: structures, centroids, lookup
 include/stx/planning  Tissue segmentation, distance maps, trajectories, path search
+include/stx/stimulation  Lead models, volume-conductor (finite-volume) solver, axon cable model
 src/               Implementations
-apps/              stx-info, stx-viewer, stx-register, stx-acpc, stx-atlas, stx-plan
+apps/              stx-info, stx-viewer, stx-register, stx-acpc, stx-atlas, stx-plan, stx-stim
 tests/             Unit tests (run with ctest)
-docs/              Background notes: coordinates.md, registration.md, planning.md
+docs/              Background notes: coordinates.md, registration.md, planning.md, stimulation.md
 scripts/           fetch_data.sh, misalign_nrrd.py
 ```
 

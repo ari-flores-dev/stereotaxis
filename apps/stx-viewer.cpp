@@ -4,6 +4,7 @@
 //   stx-viewer <image | DICOM dir> [--iso VALUE] [--landmarks out.csv]
 //                                  [--screenshot out.png] [--size WxH]
 //                                  [--overlay CT.nrrd [--transform ct2mr.tfm]]
+//                                  [--overlay-range LO HI] [--zoom F]
 //                                  [--labels atlas_in_patient.nii.gz [--label-table T.tsv]]
 //                                  [--trajectory plan_out/trajectory.csv]
 //
@@ -135,12 +136,14 @@ class Viewer {
  public:
   Viewer(const stx::Volume& vol, std::string landmarksPath, double isoValue,
          const stx::Volume* overlay = nullptr, bool overlayIsLabels = false,
-         const stx::Atlas* atlas = nullptr)
+         const stx::Atlas* atlas = nullptr,
+         std::optional<std::pair<double, double>> overlayRange = std::nullopt)
       : vol_(vol),
         landmarksPath_(std::move(landmarksPath)),
         overlay_(overlay),
         overlayIsLabels_(overlayIsLabels),
         atlas_(atlas) {
+    overlayRange_ = overlayRange;
     stats_ = stx::computeStats(vol_);
     modality_ = stx::guessModality(stats_);
     image_ = toVtk(vol_);
@@ -233,6 +236,27 @@ class Viewer {
     render();
   }
 
+  /// Centre the slice views on the crosshair and magnify them by `factor`.
+  void zoom2D(double factor) {
+    const Vec3 cur = vol_.indexToLps(cursorIdx_);
+    for (int v = 0; v < 3; ++v) {
+      vtkCamera* cam = renderers_[v]->GetActiveCamera();
+      double fp[3], pos[3];
+      cam->GetFocalPoint(fp);
+      cam->GetPosition(pos);
+      for (int a = 0; a < 3; ++a) {
+        const double d = cur[a] - fp[a];
+        fp[a] += d;
+        pos[a] += d;
+      }
+      cam->SetFocalPoint(fp);
+      cam->SetPosition(pos);
+      cam->SetParallelScale(cam->GetParallelScale() / factor);
+      renderers_[v]->ResetCameraClippingRange();
+    }
+    render();
+  }
+
   void resetCameras() {
     for (int v = 0; v < 3; ++v) setup2DCamera(v);
     // 3D: look from front-left-above (LPS: -y is anterior, +x left, +z superior).
@@ -284,14 +308,20 @@ class Viewer {
     const bool ct = stx::guessModality(st) == stx::Modality::CT;
     // CT: show bone (and contrast/electrodes) in warm colours over the MRI.
     // MR: show the upper half of the intensity range.
-    const double lo = ct ? 150.0 : stx::otsuThreshold(*overlay_);
-    const double hi = ct ? 1500.0 : st.p99;
+    double lo = ct ? 150.0 : stx::otsuThreshold(*overlay_);
+    double hi = ct ? 1500.0 : st.p99;
+    if (overlayRange_) {  // --overlay-range, e.g. an E-field in V/mm
+      lo = overlayRange_->first;
+      hi = overlayRange_->second;
+    }
     vtkNew<vtkLookupTable> lut;
     lut->SetTableRange(lo, std::max(hi, lo + 1.0));
     lut->SetHueRange(0.0, 0.15);  // red -> yellow
     lut->SetSaturationRange(1.0, 0.6);
     lut->SetValueRange(0.8, 1.0);
-    lut->SetAlphaRange(0.0, 1.0);  // transparent at the low end
+    // Transparent at the low end; with an explicit range everything above LO
+    // is shown (e.g. the whole E-field above the activation threshold).
+    lut->SetAlphaRange(overlayRange_ ? 0.55 : 0.0, 1.0);
     lut->SetBelowRangeColor(0, 0, 0, 0);
     lut->UseBelowRangeColorOn();
     lut->Build();
@@ -299,7 +329,8 @@ class Viewer {
     overlayProperty_->UseLookupTableScalarRangeOn();
     overlayProperty_->SetOpacity(0.6);
     overlayProperty_->SetInterpolationTypeToLinear();
-    std::cout << "Overlay: " << (ct ? "CT" : "MR") << ", coloured from " << lo << " to " << hi << '\n';
+    std::cout << "Overlay: " << (overlayRange_ ? "range" : ct ? "CT" : "MR") << ", coloured from "
+              << lo << " to " << hi << '\n';
   }
 
   // Distinct colours per label (golden-ratio hue walk), background transparent.
@@ -597,6 +628,7 @@ class Viewer {
   const stx::Volume& vol_;
   const stx::Volume* overlay_ = nullptr;  // already on vol_'s grid
   bool overlayIsLabels_ = false;
+  std::optional<std::pair<double, double>> overlayRange_;  // --overlay-range
   const stx::Atlas* atlas_ = nullptr;     // labels + names, for the readout
   vtkSmartPointer<vtkImageData> overlayImage_;
   vtkNew<vtkImageProperty> overlayProperty_;
@@ -732,7 +764,8 @@ vtkStandardNewMacro(ViewerStyle);
 int usage() {
   std::cerr << "usage: stx-viewer <image | DICOM dir> [--iso VALUE] [--landmarks FILE]\n"
                "                  [--screenshot FILE.png] [--size WxH] [--preset 0-3]\n"
-               "                  [--show-iso] [--overlay FILE [--transform T.tfm]]\n"
+               "                  [--show-iso] [--overlay FILE [--transform T.tfm]] [--overlay-range LO HI]\n"
+               "                  [--zoom F]\n"
                "                  [--labels FILE [--label-table TSV]] [--cursor X Y Z (LPS mm)]\n"
                "                  [--trajectory trajectory.csv]\n";
   return 2;
@@ -745,9 +778,11 @@ int main(int argc, char** argv) {
   std::string input = argv[1], screenshot, landmarks = "landmarks.csv", overlayPath, transformPath,
               labelsPath, labelTablePath;
   std::optional<stx::Vec3> cursor;
+  std::optional<std::pair<double, double>> overlayRange;
   std::string trajectoryPath;
   double iso = std::nan("");
   int width = 1280, height = 1000, preset = 0;
+  double zoom = 1.0;
   bool showIso = false;
   for (int i = 2; i < argc; ++i) {
     const std::string a = argv[i];
@@ -763,6 +798,11 @@ int main(int argc, char** argv) {
       else if (a == "--show-iso") showIso = true;
       else if (a == "--overlay") overlayPath = next();
       else if (a == "--transform") transformPath = next();
+      else if (a == "--zoom") zoom = std::stod(next());  // slice views, centred on the cursor
+      else if (a == "--overlay-range") {  // colour the overlay from LO (transparent) to HI
+        const double lo = std::stod(next()), hi = std::stod(next());
+        overlayRange = std::make_pair(lo, hi);
+      }
       else if (a == "--labels") labelsPath = next();
       else if (a == "--trajectory") trajectoryPath = next();
       else if (a == "--cursor") {  // LPS mm
@@ -800,7 +840,7 @@ int main(int argc, char** argv) {
       if (!labelTablePath.empty()) atlas.emplace(overlay, stx::Atlas::readLabelTable(labelTablePath));
     }
     Viewer viewer(vol, landmarks, iso, overlay.empty() ? nullptr : &overlay, !labelsPath.empty(),
-                  atlas ? &*atlas : nullptr);
+                  atlas ? &*atlas : nullptr, overlayRange);
     viewer.window()->SetSize(width, height);
     viewer.applyPreset(preset);
     if (!trajectoryPath.empty()) {
@@ -819,6 +859,7 @@ int main(int argc, char** argv) {
     if (!screenshot.empty()) {
       viewer.window()->OffScreenRenderingOn();
       viewer.resetCameras();
+      if (zoom > 1) viewer.zoom2D(zoom);
       if (!viewer.saveScreenshot(screenshot)) {
         std::cerr << "error: could not write " << screenshot << '\n';
         return 1;
@@ -832,6 +873,7 @@ int main(int argc, char** argv) {
     viewer.interactor()->SetInteractorStyle(style);
     viewer.interactor()->Initialize();
     ViewerStyle::printHelp();
+    if (zoom > 1) viewer.zoom2D(zoom);
     viewer.window()->Render();
     viewer.interactor()->Start();
   } catch (const std::exception& e) {
