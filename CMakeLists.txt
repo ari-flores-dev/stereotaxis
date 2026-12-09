@@ -10,13 +10,21 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE RelWithDebInfo CACHE STRING "Build type" FORCE)
 endif()
 
+if(MSVC)
+  # /bigobj: ITK and Eigen templates overflow the default COFF section limit.
+  # /permissive- and /Zc:__cplusplus: standard C++ behaviour, as on GCC/Clang.
+  add_compile_options(/bigobj /permissive- /Zc:__cplusplus /utf-8)
+  # NOMINMAX: keep <windows.h> (pulled in by VTK/ITK) from defining min/max macros.
+  add_compile_definitions(NOMINMAX _USE_MATH_DEFINES _CRT_SECURE_NO_WARNINGS)
+endif()
+
 option(STX_BUILD_VIEWER "Build the VTK-based viewer (needs VTK 9)" ON)
 option(STX_BUILD_TESTS "Build unit tests" ON)
 
 # ---------------------------------------------------------------------------
 # Dependencies
 # ---------------------------------------------------------------------------
-find_package(Eigen3 3.3 REQUIRED NO_MODULE)
+find_package(Eigen3 REQUIRED NO_MODULE)  # no version: vcpkg ships Eigen 5, whose config rejects "3.3"
 
 # Only the ITK modules we actually use. Listing the IO modules here is what
 # registers their readers/writers with ITK's factory system (via ITK_USE_FILE).

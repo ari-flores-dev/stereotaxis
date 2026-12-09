@@ -39,10 +39,9 @@ sudo apt install build-essential cmake ninja-build \
 brew install cmake ninja eigen itk vtk
 ```
 
-**Windows**: use [vcpkg](https://vcpkg.io): `vcpkg install eigen3 itk vtk`, then
-pass `-DCMAKE_TOOLCHAIN_FILE=<vcpkg>/scripts/buildsystems/vcpkg.cmake` to CMake.
+**Windows 11 (Visual Studio, native)**: see [Build on Windows](#build-on-windows-visual-studio) below.
 
-Then:
+Then (Linux and macOS):
 
 ```bash
 cmake -S . -B build -G Ninja
@@ -51,6 +50,66 @@ ctest --test-dir build --output-on-failure
 ```
 
 Use `-DSTX_BUILD_VIEWER=OFF` to build without VTK (core library, `stx-info`, tests).
+
+### Build on Windows (Visual Studio)
+
+The repo has a [vcpkg](https://vcpkg.io) manifest (`vcpkg.json`) and
+`CMakePresets.json`, so Visual Studio fetches and builds ITK, VTK and Eigen
+itself. No WSL needed.
+
+1. **Install Visual Studio 2022 or newer** (Community is free) with the
+   **Desktop development with C++** workload. Keep the default components
+   *C++ CMake tools for Windows* and *MSVC v143* (or newer) build tools. Install
+   [Git for Windows](https://git-scm.com/download/win) too.
+2. **Allow long paths** (ITK's build tree is deep). In an administrator
+   PowerShell:
+   ```powershell
+   New-ItemProperty -Path HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem `
+       -Name LongPathsEnabled -Value 1 -PropertyType DWORD -Force
+   ```
+3. **Get vcpkg** at a short path and point `VCPKG_ROOT` at it (new terminals
+   and a restarted Visual Studio pick it up):
+   ```powershell
+   git clone https://github.com/microsoft/vcpkg C:\vcpkg
+   C:\vcpkg\bootstrap-vcpkg.bat -disableMetrics
+   setx VCPKG_ROOT C:\vcpkg
+   ```
+4. **Open the folder** in Visual Studio (*File > Open > Folder...*, pick the
+   `stereotaxis` checkout). Pick the **Windows x64 Debug** or **Windows x64
+   RelWithDebInfo** configuration in the toolbar. The first CMake configure
+   builds ITK, VTK and their dependencies from source. It takes **1 to 3 hours**
+   and ~15 GB of disk, once. vcpkg caches the binaries in
+   `%LOCALAPPDATA%\vcpkg\archives`, so later configures take minutes.
+   Watch progress in the *Output* window (*Show output from: CMake*).
+5. **Build** with *Build > Build All*. The executables land in
+   `out\build\windows-debug\` (or `windows-release\`) with every DLL they need
+   copied next to them.
+6. **Run and debug**: choose a target such as `stx-viewer.exe` in the
+   *Select Startup Item* drop-down and press F5. To pass arguments, right-click
+   the target in *Solution Explorer* (CMake Targets view) > *Add Debug
+   Configuration*, and set `"args"` in the generated `launch.vs.json`, e.g.
+   `"args": [ "${workspaceRoot}\\data\\slicer\\MR-head.nrrd" ]`.
+7. **Tests**: *Test > Run CTests for stereotaxis*, or the Test Explorer.
+
+Same thing from a *Developer PowerShell for VS*:
+
+```powershell
+cmake --preset windows-release       # first run builds ITK/VTK (1-3 h)
+cmake --build --preset windows-release
+ctest --preset windows-release
+out\build\windows-release\stx-info.exe data\slicer\CT-brain.nrrd
+```
+
+Notes:
+- Use **Debug** to step through code, **RelWithDebInfo** for real runs. ITK
+  registration (`stx-register`, `stx-atlas`) and the field solver (`stx-stim`)
+  are 10 to 50 times slower in Debug.
+- `scripts/fetch_data.sh` runs in **Git Bash** (installed with Git for
+  Windows): `bash scripts/fetch_data.sh`.
+- The commands under [Try it](#try-it) work the same with
+  `out\build\windows-release\stx-*.exe` in place of `build/stx-*`.
+- Dependency versions are pinned by `builtin-baseline` in `vcpkg.json`
+  (ITK 5.4, VTK 9.3). Update it with `vcpkg x-update-baseline`.
 
 ## Get data
 

@@ -11,3 +11,9 @@ data/*
 landmarks.csv
 *.png
 !docs/images/*.png
+
+# Visual Studio / CMake presets / vcpkg
+out/
+.vs/
+vcpkg_installed/
+CMakeUserPresets.json

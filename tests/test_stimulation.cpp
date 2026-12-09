@@ -74,21 +74,21 @@ void testSphere() {
         if (sigma.indexToLps(Vec3(i, j, k)).norm() <= a) lab.at({i, j, k}) = 1;
       }
   VolumeConductor vc{sigma, lab, {1.0}};
-  SolverOptions far;
-  far.tolerance = 1e-8;
-  const auto sol = solvePotential(vc, far);
+  SolverOptions farField;
+  farField.tolerance = 1e-8;
+  const auto sol = solvePotential(vc, farField);
   CHECK(sol.converged);
   for (double r : {3.0, 5.0, 8.0}) {
     const double v = sol.potential.sampleLps(Vec3(r, 0, 0));
     CHECK_NEAR(v, a / r, 0.06 * a / r);
   }
-  const double I = electrodeCurrent(vc, sol.potential, 1, far);
+  const double I = electrodeCurrent(vc, sol.potential, 1, farField);
   const double Iexact = 4 * kPi * sig * a * 1e-3;
   std::cout << "sphere: I = " << I << " A, exact " << Iexact << " A, CG iterations "
             << sol.iterations << '\n';
   CHECK_NEAR(I, Iexact, 0.06 * Iexact);
   // A grounded box 8 mm from the electrode draws more current than infinity.
-  SolverOptions gnd = far;
+  SolverOptions gnd = farField;
   gnd.boundary = OuterBoundary::Ground;
   const auto solG = solvePotential(vc, gnd);
   CHECK(electrodeCurrent(vc, solG.potential, 1, gnd) > 1.1 * I);
