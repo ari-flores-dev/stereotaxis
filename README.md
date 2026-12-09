@@ -20,6 +20,7 @@ computational geometry.
 | 2. Coordinates and registration | CT↔MR fusion, fiducial registration + TRE, AC-PC space, nonlinear MNI warp + subcortical atlas (STN, GPi, ...) | done |
 | 3. Trajectory planning | AC-PC trajectory angles, CSF/ventricle risk maps, exact distance fields, safest-path search, probe's-eye view, topology checks | done |
 | 4. Stimulation modelling | Finite-volume solution of the electric potential around a DBS lead, impedance, volume of tissue activated, myelinated axon cable model | done |
+| PET | Load DICOM or 3D/4D NIfTI + BIDS PET, decay correction, SUV, dynamic frame averaging, PET→MRI fusion | done |
 
 ## Build
 
@@ -57,7 +58,8 @@ Use `-DSTX_BUILD_VIEWER=OFF` to build without VTK (core library, `stx-info`, tes
 scripts/fetch_data.sh        # ~70 MB of open CT/MRI/template/atlas data into ./data
 ```
 
-Sources and licences are in [data/README.md](data/README.md).
+Sources and licences are in [data/README.md](data/README.md), which also lists
+where to find more MRI, CT and PET data (including a dynamic PET + T1 pair).
 
 ## Try it
 
@@ -94,6 +96,12 @@ build/stx-stim data/slicer/MR-head.nrrd --atlas-dir atlas_out \
 build/stx-viewer data/slicer/MR-head.nrrd --overlay stim_out/efield.nii.gz \
     --overlay-range 0.2 1.5 --trajectory stim_out/lead_trajectory.csv --zoom 5
 
+# PET: average a dynamic scan from frame 12 on, convert to SUV, fuse onto the T1
+# (see docs/pet.md for the open dataset this example uses)
+build/stx-pet sub-01_pet.nii.gz --frames 12: --suv --weight-kg 60 \
+    --register-to sub-01_T1w.nii.gz --resampled pet_in_t1.nii.gz
+build/stx-viewer sub-01_T1w.nii.gz --overlay pet_in_t1.nii.gz
+
 # Headless screenshot (handy for debugging and for CI)
 build/stx-viewer data/mni/tpl-MNI152NLin2009cAsym_res-01_T1w.nii.gz --screenshot mni.png
 ```
@@ -116,15 +124,15 @@ build/stx-viewer data/mni/tpl-MNI152NLin2009cAsym_res-01_T1w.nii.gz --screenshot
 
 ```
 include/stx/core   Volume (geometry + sampling), Stats, Landmarks, AC-PC, Topology
-include/stx/io     Image loading/saving (NIfTI, NRRD, MetaImage, DICOM)
+include/stx/io     Image loading/saving (NIfTI, NRRD, MetaImage, DICOM), PET (SUV, dynamic frames)
 include/stx/registration  Point (fiducial), image (mutual information) and template (SyN) registration
 include/stx/atlas  Label atlases: structures, centroids, lookup
 include/stx/planning  Tissue segmentation, distance maps, trajectories, path search
 include/stx/stimulation  Lead models, volume-conductor (finite-volume) solver, axon cable model
 src/               Implementations
-apps/              stx-info, stx-viewer, stx-register, stx-acpc, stx-atlas, stx-plan, stx-stim
+apps/              stx-info, stx-viewer, stx-register, stx-acpc, stx-atlas, stx-plan, stx-stim, stx-pet
 tests/             Unit tests (run with ctest)
-docs/              Background notes: coordinates.md, registration.md, planning.md, stimulation.md
+docs/              Background notes: coordinates.md, registration.md, planning.md, stimulation.md, pet.md
 scripts/           fetch_data.sh, misalign_nrrd.py
 ```
 

@@ -18,6 +18,42 @@ please keep the attributions below if you publish anything made with it.
 | `atlas/..._atlas-MASSP20_dseg.nii.gz` + `.tsv` | MASSP subcortical atlas: 63 labelled structures including STN, GPi, GPe, red nucleus, substantia nigra, thalamus, and the anterior and posterior commissures | Brings DBS targets onto the patient via the MNI warp (`stx-atlas`) | Bazin et al. 2020, *eLife* 9:e59430 ("Multi-contrast anatomical subcortical structures parcellation"), via [TemplateFlow](https://www.templateflow.org). Openly published, but **check the original licence before redistributing derived files** (we only download it, we never commit it). Cite the paper if you publish. |
 | `openneuro/ds000001_sub-01_T1w.nii.gz` | Research T1 MRI (NIfTI, RAS storage) | A "real-world" NIfTI with different orientation | [OpenNeuro ds000001](https://openneuro.org/datasets/ds000001), CC0 |
 
+## PET example (optional, ~175 MB, not fetched by the script)
+
+A dynamic PET scan and a T1 MRI of the same person, used to develop `stx-pet`
+(see [docs/pet.md](../docs/pet.md)). OpenNeuro
+[ds004230](https://openneuro.org/datasets/ds004230), "First-in-human
+evaluation of [11C]PS13", CC0. 33 frames over 2 hours, BIDS 4D NIfTI with a
+`_pet.json` sidecar (no body weight, so pass `--weight-kg` for SUV).
+
+```bash
+B=https://s3.amazonaws.com/openneuro.org/ds004230/sub-PS11/ses-baseline
+mkdir -p data/pet && cd data/pet
+curl -fLO $B/pet/sub-PS11_ses-baseline_pet.nii.gz   # sha256 bbdc15f0...0790764
+curl -fLO $B/pet/sub-PS11_ses-baseline_pet.json
+curl -fLO $B/anat/sub-PS11_ses-baseline_T1w.nii.gz  # sha256 90971b44...082d
+```
+
+## Where to find more MRI, CT and PET data
+
+Always read each dataset's own licence and data use terms before you
+download, and again before you share anything derived from it.
+
+| Source | What | Format | Access |
+|---|---|---|---|
+| [OpenNeuro](https://openneuro.org) | Thousands of MRI datasets; [PET datasets](https://openneuro.org/search/modality/pet) such as ds004230 ([11C]PS13), ds002898 (Monash rsPET-MR, FDG with simultaneous MRI), ds001705 (NRM2018 PET grand challenge) | BIDS NIfTI (PET as 4D + `_pet.json`) | Open, CC0. Files are also on S3 at `s3.amazonaws.com/openneuro.org/<dataset>/...` |
+| [3D Slicer sample data](https://github.com/Slicer/SlicerTestingData) | The CT + MR set this repo uses | NRRD | Open |
+| [IXI](https://brain-development.org/ixi-dataset/) | ~600 healthy adults: T1, T2, PD, MR angiography, DTI | NIfTI | Open, CC BY-SA 3.0 |
+| [The Cancer Imaging Archive (TCIA)](https://www.cancerimagingarchive.net) | Head CT, MRI and PET as clinical DICOM, mostly from cancer studies (e.g. ACRIN-FMISO-Brain has brain PET + MRI) | DICOM, with all the vendor tags `stx-pet` reads | Free download with the NBIA Data Retriever; the licence differs per collection (many CC BY, some restricted) |
+| [CQ500](https://www.v7labs.com/open-datasets/cq500) | 491 head CTs with radiologist reads (bleeds, fractures) | DICOM | Free, non-commercial licence |
+| [OASIS-3](https://sites.wustl.edu/oasisbrains/) | Over 1,000 people, MRI plus amyloid PET (PIB, AV45) and FDG | NIfTI/BIDS | Free after a data use agreement |
+| [ADNI](https://adni.loni.usc.edu) | Alzheimer's cohort: MRI, FDG, amyloid and tau PET | DICOM and NIfTI | Free after an application; no redistribution |
+| [Public-nEUro](https://public-neuro.github.io) | European PET (and MRI) in BIDS | BIDS | Data use agreement (GDPR) |
+
+For learning, OpenNeuro is the easiest: no sign-up, BIDS sidecars with
+everything `stx-pet` needs except body weight. For realistic DICOM headers
+(the format a hospital scanner produces), use TCIA.
+
 ## Data we plan to add later
 
 - **DISTAL** (Ewert et al. 2018, distributed with Lead-DBS) has finer STN
