@@ -27,6 +27,7 @@ find_package(ITK 5 REQUIRED COMPONENTS
   ITKIONRRD
   ITKIOMeta
   ITKIOGDCM
+  ITKGDCM          # GDCM itself: PET radiopharmaceutical tags (PetIO.cpp)
   ITKIOTransformBase
   ITKIOTransformInsightLegacy
   ITKImageGrid
@@ -59,6 +60,7 @@ add_library(stx_core
   src/stimulation/FieldSolver.cpp
   src/stimulation/Axon.cpp
   src/io/ImageIO.cpp
+  src/io/PetIO.cpp
 )
 add_library(stx::core ALIAS stx_core)
 target_include_directories(stx_core PUBLIC
@@ -72,7 +74,7 @@ endif()
 target_compile_options(stx_core PRIVATE
   $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall -Wextra -Wpedantic>)
 
-foreach(app stx-info stx-register stx-acpc stx-atlas stx-plan stx-stim)
+foreach(app stx-info stx-register stx-acpc stx-atlas stx-plan stx-stim stx-pet)
   add_executable(${app} apps/${app}.cpp)
   target_link_libraries(${app} PRIVATE stx::core)
 endforeach()
