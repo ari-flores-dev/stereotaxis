@@ -1,0 +1,16 @@
+{
+  "name": "stereotaxis",
+  "version": "0.1.0",
+  "description": "Open-source stereotactic and functional neurosurgery research engine",
+  "license": "Apache-2.0",
+  "dependencies": [
+    "eigen3",
+    "itk",
+    {
+      "name": "vtk",
+      "default-features": false,
+      "features": [ "opengl" ]
+    }
+  ],
+  "builtin-baseline": "f986b05c3624773d2af153059733ef0e3c01c91b"
+}

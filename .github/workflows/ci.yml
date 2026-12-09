@@ -51,3 +51,73 @@ jobs:
           build/stx-info sphere.nii.gz
           xvfb-run -a build/stx-viewer sphere.nii.gz --show-iso --screenshot sphere.png
           test -s sphere.png
+
+  windows-msvc:
+    # Native Windows build: MSVC + vcpkg (ITK, VTK, Eigen), the same CMake
+    # presets Visual Studio uses. The first run builds ITK and VTK from source
+    # (~2-3 h); later runs restore the vcpkg binary cache and take minutes.
+    runs-on: windows-2022
+    timeout-minutes: 330
+    env:
+      VCPKG_ROOT: C:\vcpkg-stx
+      VCPKG_DEFAULT_BINARY_CACHE: C:\vcpkg-stx-cache
+      VCPKG_BINARY_SOURCES: clear;files,C:\vcpkg-stx-cache,readwrite
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up vcpkg
+        shell: pwsh
+        run: |
+          git clone https://github.com/microsoft/vcpkg $env:VCPKG_ROOT
+          & "$env:VCPKG_ROOT\bootstrap-vcpkg.bat" -disableMetrics
+          New-Item -ItemType Directory -Force $env:VCPKG_DEFAULT_BINARY_CACHE | Out-Null
+
+      - name: Restore vcpkg binary cache
+        id: vcpkg-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: C:\vcpkg-stx-cache
+          key: vcpkg-x64-windows-release-${{ hashFiles('vcpkg.json') }}
+          restore-keys: vcpkg-x64-windows-release-
+
+      - uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Configure (installs ITK, VTK, Eigen through vcpkg)
+        run: cmake --preset windows-ci
+
+      - name: Save vcpkg binary cache
+        # Saved even if a later step fails, so a fix-and-retry skips the ITK/VTK build.
+        if: always() && steps.vcpkg-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: C:\vcpkg-stx-cache
+          key: vcpkg-x64-windows-release-${{ hashFiles('vcpkg.json') }}
+
+      - name: Upload vcpkg logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vcpkg-logs
+          path: |
+            C:\vcpkg-stx\buildtrees\**\*.log
+            out/build/windows-ci/vcpkg-manifest-install.log
+          if-no-files-found: ignore
+
+      - name: Build
+        run: cmake --build --preset windows-ci
+
+      - name: Unit tests
+        run: ctest --preset windows-ci
+
+      - name: Smoke test
+        # Viewer rendering is not tested here: hosted Windows runners have no
+        # OpenGL 3.2 driver. stx-info exercises IO and the DLL deployment.
+        shell: pwsh
+        run: |
+          python -c "import gzip,struct; n=8; h=bytearray(348); struct.pack_into('<i',h,0,348); struct.pack_into('<8h',h,40,3,n,n,n,1,1,1,1); struct.pack_into('<hh',h,70,16,32); struct.pack_into('<8f',h,76,1,1,1,1,0,0,0,0); struct.pack_into('<f',h,108,352.0); h[344:348]=b'n+1\0'; gzip.open('cube.nii.gz','wb').write(bytes(h)+b'\0'*4+struct.pack('<f',1.0)*n**3)"
+          out/build/windows-ci/stx-info.exe cube.nii.gz
+          if ($LASTEXITCODE -ne 0) { throw "stx-info failed ($LASTEXITCODE)" }
+          # No arguments prints usage; 0xC0000135 (-1073741515) would mean a VTK DLL is missing.
+          out/build/windows-ci/stx-viewer.exe
+          if ($LASTEXITCODE -eq -1073741515) { throw "stx-viewer: missing DLL" }
+          exit 0

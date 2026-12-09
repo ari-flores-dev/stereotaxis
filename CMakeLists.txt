@@ -10,6 +10,14 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE RelWithDebInfo CACHE STRING "Build type" FORCE)
 endif()
 
+if(MSVC)
+  # /bigobj: ITK and Eigen templates overflow the default COFF section limit.
+  # /permissive- and /Zc:__cplusplus: standard C++ behaviour, as on GCC/Clang.
+  add_compile_options(/bigobj /permissive- /Zc:__cplusplus /utf-8)
+  # NOMINMAX: keep <windows.h> (pulled in by VTK/ITK) from defining min/max macros.
+  add_compile_definitions(NOMINMAX _USE_MATH_DEFINES _CRT_SECURE_NO_WARNINGS)
+endif()
+
 option(STX_BUILD_VIEWER "Build the VTK-based viewer (needs VTK 9)" ON)
 option(STX_BUILD_TESTS "Build unit tests" ON)
 
