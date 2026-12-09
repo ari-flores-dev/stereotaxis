@@ -24,7 +24,7 @@ option(STX_BUILD_TESTS "Build unit tests" ON)
 # ---------------------------------------------------------------------------
 # Dependencies
 # ---------------------------------------------------------------------------
-find_package(Eigen3 3.3 REQUIRED NO_MODULE)
+find_package(Eigen3 REQUIRED NO_MODULE)  # no version: vcpkg ships Eigen 5, whose config rejects "3.3"
 
 # Only the ITK modules we actually use. Listing the IO modules here is what
 # registers their readers/writers with ITK's factory system (via ITK_USE_FILE).
